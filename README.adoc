@@ -1,0 +1,195 @@
+= Лабораторна робота №11
+:toc:
+:toc-title: Зміст
+:sectnums:
+:source-highlighter: highlight.js
+
+== Тема та мета
+
+*Тема:* Структурні шаблони проєктування GoF.
+
+*Мета:* ознайомитися зі структурними шаблонами проєктування та інтегрувати їх у власний застосунок.
+
+*Варіант:* 1 — Компонувальник (Composite). Додатково реалізовано Фасад (Facade).
+
+== Опис застосунку
+
+Консольний застосунок інтернет-магазину: каталог товарів, оформлення замовлень, зміна їх статусу та підрахунок доходу.
+
+== Запуск
+
+Потрібен JDK 17 або новіший.
+
+[source,bash]
+----
+javac -encoding UTF-8 -d out src/*.java
+java -Dstdout.encoding=UTF-8 -cp out Main
+----
+
+== Шаблон «Компонувальник»
+
+=== Проблема
+
+Каталог магазину має деревоподібну структуру: категорії містять товари та набори. Без шаблону код, що рахує ціну або виводить каталог, мусив би окремо перевіряти тип кожного елемента.
+
+=== Рішення
+
+Усі елементи успадковують `CatalogComponent`, тому клієнт працює з окремим товаром і цілою категорією однаково. Складені об’єкти рекурсивно передають виклики своїм дочірнім елементам.
+
+----
+CatalogComponent (Component)
+├── Product         (Leaf)
+├── DigitalProduct  (Leaf)
+└── Category        (Composite)
+    └── Bundle      (Composite зі знижкою)
+----
+
+[source,java]
+----
+public abstract class CatalogComponent {
+    private final String name;
+
+    protected CatalogComponent(String name) {
+        this.name = name;
+    }
+
+    public String getName() {
+        return name;
+    }
+
+    public abstract double getPrice();
+
+    public abstract String describe(String indent);
+
+    public boolean isSellable() {
+        return true;
+    }
+
+    public int countItems() {
+        return 1;
+    }
+
+    public void add(CatalogComponent component) {
+        throw new UnsupportedOperationException(name + " не може містити інші елементи");
+    }
+
+    public void remove(CatalogComponent component) {
+        throw new UnsupportedOperationException(name + " не містить інших елементів");
+    }
+
+    public CatalogComponent find(String target) {
+        return name.equals(target) ? this : null;
+    }
+}
+----
+
+[cols="1,3",options="header"]
+|===
+|Клас |Відповідальність
+|`Product` |Фізичний товар із власною ціною
+|`DigitalProduct` |Цифровий товар із посиланням на завантаження
+|`Category` |Містить елементи, сумує їх ціни та кількість
+|`Bundle` |Набір, що продається як один товар зі знижкою
+|===
+
+Методи `add()` та `remove()` оголошені в базовому класі (прозорий варіант шаблону). Листові класи кидають `UnsupportedOperationException`.
+
+== Шаблон «Фасад»
+
+`ShopFacade` — єдина точка входу для сторонніх розробників. Він приховує пошук товару в дереві каталогу, створення замовлення та зміну статусу. Клієнтові достатньо назви покупця та товару.
+
+[source,java]
+----
+import java.util.List;
+import java.util.Map;
+
+public class ShopFacade {
+    private final Category catalog;
+    private final OrderService service;
+
+    public ShopFacade(Category catalog, OrderService service) {
+        this.catalog = catalog;
+        this.service = service;
+    }
+
+    public int placeOrder(String customer, String itemName) {
+        for (CatalogComponent section : catalog.getChildren()) {
+            CatalogComponent item = section.find(itemName);
+            if (item != null && item.isSellable()) {
+                return service.add(customer, section.getName(), item.getPrice()).id();
+            }
+        }
+        throw new IllegalArgumentException("Товар недоступний: " + itemName);
+    }
+
+    public void pay(int orderId) {
+        service.updateStatus(orderId, Status.PAID);
+    }
+
+    public void ship(int orderId) {
+        service.updateStatus(orderId, Status.SHIPPED);
+    }
+
+    public void cancel(int orderId) {
+        service.updateStatus(orderId, Status.CANCELLED);
+    }
+
+    public String showCatalog() {
+        return catalog.describe("");
+    }
+
+    public List<Order> getOrders() {
+        return service.getOrders();
+    }
+
+    public double totalRevenue() {
+        return service.totalRevenue();
+    }
+
+    public Map<String, Double> revenueByCategory() {
+        return service.revenueByCategory();
+    }
+}
+----
+
+== Результат роботи програми
+
+----
+=== Каталог ===
++ Інтернет-магазин (товарів: 8, разом: 143190.00 грн)
+    + Ноутбуки (товарів: 3, разом: 100500.00 грн)
+        - Lenovo IdeaPad: 32000.00 грн
+        - ASUS ZenBook: 41000.00 грн
+        - Acer Swift: 27500.00 грн
+    + Телефони (товарів: 2, разом: 38500.00 грн)
+        - Samsung Galaxy: 15500.00 грн
+        - Google Pixel: 23000.00 грн
+    + Аксесуари (товарів: 2, разом: 3550.00 грн)
+        - Миша Logitech: 850.00 грн
+        * Набір периферії (знижка 10%): 2700.00 грн
+            - Клавіатура: 1400.00 грн
+            - Навушники: 1600.00 грн
+    + Програми (товарів: 1, разом: 640.00 грн)
+        - Антивірус (цифровий товар): 640.00 грн
+
+=== Замовлення ===
+#1 Коваленко  Ноутбуки    32000.00 PAID
+#2 Шевченко   Телефони    15500.00 NEW
+#3 Бондар     Аксесуари     850.00 SHIPPED
+#4 Ткаченко   Ноутбуки    41000.00 CANCELLED
+#5 Коваленко  Аксесуари    2700.00 PAID
+#6 Мельник    Телефони    23000.00 SHIPPED
+#7 Шевченко   Ноутбуки    27500.00 NEW
+#8 Кравченко  Програми      640.00 PAID
+
+Загальний дохід: 102190.00
+Дохід за категоріями: {Аксесуари=3550.0, Ноутбуки=59500.0, Програми=640.0, Телефони=38500.0}
+
+=== Помилкові дії ===
+Товар недоступний: Ноутбуки
+Чохол не може містити інші елементи
+----
+
+== Висновки
+
+Компонувальник дозволив однаково обробляти товари, набори та категорії: новий тип елемента додається без зміни коду, що обходить каталог. Фасад спростив використання застосунку та відокремив зовнішній код від його внутрішньої будови.
